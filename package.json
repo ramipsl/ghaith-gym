@@ -3,15 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "next dev -p 3013",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check": "prettier --check . && eslint . && tsc --noEmit && next build",
+    "shoot": "node scripts/shoot.mjs",
+    "audit": "node scripts/audit.mjs",
+    "contrast": "node scripts/contrast.mjs",
+    "test:scenes": "node scripts/scene-init.mjs",
+    "test:carousel": "node scripts/carousel.mjs",
+    "test:scroll": "node scripts/scroll-stability.mjs",
+    "test:mobile-audit": "node scripts/mobile-audit.mjs",
+    "logo:alpha": "node scripts/make-transparent-logo.mjs",
+    "logo:hero": "node scripts/make-hero-logo.mjs"
   },
   "dependencies": {
+    "gsap": "^3.15.0",
     "next": "16.2.12",
     "react": "19.2.4",
-    "react-dom": "19.2.4"
+    "react-dom": "19.2.4",
+    "react-icons": "^5.7.0"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -20,6 +32,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.12",
+    "puppeteer-core": "^25.4.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

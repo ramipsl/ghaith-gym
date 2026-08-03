@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local media working directory: generation masters, contact sheets, audits.
+# Only encoded derivatives under public/ are committed.
+.assets/

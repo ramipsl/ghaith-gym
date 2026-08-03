@@ -1,26 +1,834 @@
 @import "tailwindcss";
 
+/* --------------------------------------------------------------------------
+   Ghaith Gym Group — design tokens
+
+   Black, yellow and off-white, taken from the existing brand identity and
+   tightened into a system: one yellow used sparingly as an accent, three
+   near-black surfaces for depth, and a muted grey-green for secondary text.
+   All text/background pairings below meet WCAG AA at their intended sizes.
+   -------------------------------------------------------------------------- */
+
+@theme {
+  /* Surfaces, darkest to lightest */
+  --color-ink: #080a0a;
+  --color-graphite: #151818;
+  --color-raised: #1c2020;
+
+  /* Accent */
+  --color-signal: #f2d20a;
+  --color-signal-hot: #ffe500;
+
+  /* Text */
+  --color-bone: #f3f0e8;
+  --color-sage: #9da3a0;
+
+  /* Hairlines — the industrial grid that runs through the whole page */
+  --color-rule: rgb(255 255 255 / 0.09);
+  --color-rule-strong: rgb(255 255 255 / 0.18);
+
+  /* Typefaces. `--font-display` is re-pointed per language below. */
+  --font-sans: var(--font-plex-arabic), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+  --font-latin: var(--font-barlow), "Arial Narrow", sans-serif;
+  --font-arabic: var(--font-kufi), var(--font-plex-arabic), sans-serif;
+  --font-display: var(--font-latin);
+
+  /* Motion */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out-quint: cubic-bezier(0.83, 0, 0.17, 1);
+}
+
+/* Arabic sets a Kufi display face; Latin sets a condensed grotesque. */
+:root:lang(ar) {
+  --font-display: var(--font-arabic);
+}
+:root:lang(en) {
+  --font-display: var(--font-latin);
+}
+
+/* --------------------------------------------------------------------------
+   The hero lockup's shared measure
+
+   The brand mark is sized to the width of the first headline clause — "DON'T
+   JUST" / "مو بس" — so the two read as one lockup. That width used to be
+   measured in JS with a ResizeObserver, which meant the mark rendered at a
+   fallback size first and then more than doubled once the measurement landed:
+   a 110px layout shift roughly 150ms after load (CLS 0.053), while the reader
+   was already scrolling.
+
+   It does not need measuring. The rendered width of a fixed string in a fixed
+   face is a constant multiple of its font-size, and that multiple was verified
+   to be identical at every viewport from 390 to 1920:
+
+     Barlow Condensed, "DON'T JUST"  →  3.938 × font-size
+     Noto Kufi,        "مو بس"       →  3.560 × font-size
+
+   So the clause size lives in a custom property, the mark multiplies it, and
+   the server renders the final width. No observer, no state, no shift — and
+   the reduced-motion composition now gets the same lockup, which the JS
+   version never reached because its measuring ref only existed in the
+   scrubbing markup.
+   -------------------------------------------------------------------------- */
+
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --hero-clause-size: clamp(2.5rem, 8vw, 7rem);
+  --hero-clause-ratio: 3.938;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root:lang(ar) {
+  --hero-clause-size: clamp(2.25rem, 6.6vw, 5.75rem);
+  --hero-clause-ratio: 3.561;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+/* --------------------------------------------------------------------------
+   Base
+   -------------------------------------------------------------------------- */
+
+@layer base {
+  html {
+    background-color: var(--color-ink);
+    color: var(--color-bone);
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* No smooth-scroll library: the browser's own behaviour is enough and it
+     keeps ScrollTrigger's maths honest. Disabled under reduced motion. */
+  html:focus-within {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-feature-settings: "kern";
+    overflow-x: clip;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Arabic needs a little more line height to breathe. */
+  :lang(ar) body {
+    line-height: 1.85;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background-color: var(--color-signal);
+    color: var(--color-ink);
+  }
+
+  /* One visible focus treatment everywhere, on every surface. */
+  :focus-visible {
+    outline: 2px solid var(--color-signal-hot);
+    outline-offset: 3px;
+    border-radius: 1px;
+  }
+
+  /* Keep the sticky header from covering anchor targets. */
+  [id] {
+    scroll-margin-top: 6rem;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* --------------------------------------------------------------------------
+   Components
+   -------------------------------------------------------------------------- */
+
+@layer components {
+  /* Oversized editorial display type. */
+  .display {
+    font-family: var(--font-display);
+    font-weight: 700;
+    line-height: 0.88;
+    letter-spacing: -0.02em;
+    text-transform: uppercase;
+  }
+
+  /* Arabic must never be uppercased or negatively tracked. */
+  :lang(ar) .display,
+  .display:lang(ar) {
+    text-transform: none;
+    letter-spacing: 0;
+    line-height: 1.14;
+    font-weight: 800;
+  }
+
+  /*
+   * The hero headline clauses.
+   *
+   * Arabic and Latin cannot share a size here. Noto Kufi carries shadda above
+   * the line and descenders below it, so at the Latin size the three stacked
+   * clauses collide; and Kufi reads visually larger than a condensed grotesque
+   * at the same em. Arabic therefore gets a smaller size and more leading, and
+   * the two languages end up with the same optical weight.
+   */
+  .hero-clause {
+    font-size: var(--hero-clause-size);
+  }
+
+  :lang(ar) .hero-clause {
+    line-height: 1.22;
+  }
+
+  .font-latin {
+    font-family: var(--font-latin);
+  }
+
+  .font-arabic {
+    font-family: var(--font-arabic);
+  }
+
+  /* Small technical labels: section numbers, coordinates, status chips. */
+  .tech-label {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--color-sage);
+  }
+
+  :lang(ar) .tech-label {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.75rem;
+    line-height: 1.2;
+  }
+
+  /*
+   * Hairline grid.
+   *
+   * Drawn with borders on the cells rather than a light background showing
+   * through `gap`, because the gap technique paints empty trailing cells as
+   * visible boxes whenever the item count doesn't fill the last row.
+   */
+  .rule-grid {
+    border-top: 1px solid var(--color-rule);
+    border-inline-start: 1px solid var(--color-rule);
+  }
+
+  .rule-grid > * {
+    border-bottom: 1px solid var(--color-rule);
+    border-inline-end: 1px solid var(--color-rule);
+  }
+
+  /* The vertical hairlines that run down the page like a technical drawing. */
+  .grid-rules {
+    background-image:
+      linear-gradient(to right, var(--color-rule) 1px, transparent 1px),
+      linear-gradient(to left, var(--color-rule) 1px, transparent 1px);
+    background-position: 0 0;
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+  }
+
+  /* Very fine film grain so the large black areas never look flat. */
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.22;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  }
+
+  /* Primary action: solid yellow, black text. 13:1 contrast. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.625rem;
+    padding: 0.9375rem 1.5rem;
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid transparent;
+    transition:
+      background-color 0.25s var(--ease-out-expo),
+      color 0.25s var(--ease-out-expo),
+      border-color 0.25s var(--ease-out-expo),
+      transform 0.25s var(--ease-out-expo);
+  }
+
+  :lang(ar) .btn {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.9375rem;
+  }
+
+  .btn-primary {
+    background-color: var(--color-signal);
+    color: var(--color-ink);
+  }
+
+  .btn-primary:hover {
+    background-color: var(--color-signal-hot);
+    transform: translateY(-2px);
+  }
+
+  .btn-ghost {
+    border-color: var(--color-rule-strong);
+    color: var(--color-bone);
+  }
+
+  .btn-ghost:hover {
+    border-color: var(--color-signal);
+    color: var(--color-signal);
+    transform: translateY(-2px);
+  }
+
+  /* Chip used for filters and status. */
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    /* 44px floor so the filters are a comfortable touch target; the padding
+       still sets the horizontal size, and `align-items: center` keeps the
+       label optically centred once the box is taller than the text. */
+    min-height: 2.75rem;
+    padding: 0.5rem 0.875rem;
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border: 1px solid var(--color-rule-strong);
+    color: var(--color-sage);
+    transition:
+      color 0.2s var(--ease-out-expo),
+      border-color 0.2s var(--ease-out-expo),
+      background-color 0.2s var(--ease-out-expo);
+  }
+
+  :lang(ar) .chip {
+    font-family: var(--font-sans);
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 0.8125rem;
+  }
+
+  .chip:hover {
+    color: var(--color-bone);
+    border-color: var(--color-rule-strong);
+  }
+
+  .chip[aria-pressed="true"] {
+    background-color: var(--color-signal);
+    border-color: var(--color-signal);
+    color: var(--color-ink);
+  }
+
+  /* ------------------------------------------------------------------------
+     Floating glass
+
+     The header is three separate objects hovering over the film rather than a
+     bar across it. Each one is the same piece of glass: a dark translucent
+     slab, a blurred backdrop, a hairline border, one specular highlight along
+     the top edge, and a shadow soft enough to read as distance rather than as
+     a drop shadow.
+     ------------------------------------------------------------------------ */
+
+  .glass-panel {
+    position: relative;
+    /* Squircle: generous, but well short of the height/2 that would make it a
+       pill. Kept in step with the panel height so the corners stay optical. */
+    border-radius: 1.25rem;
+    /* Smoked glass, not a dark panel. The tint is light enough to read the
+       footage through; legibility is carried by the blur, which averages the
+       ceiling's bright streaks into an even wash, rather than by opacity. */
+    background-color: rgb(8 10 10 / 0.24);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    box-shadow:
+      0 10px 30px -12px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(28px) saturate(160%) brightness(0.7);
+    -webkit-backdrop-filter: blur(28px) saturate(160%) brightness(0.7);
+    transition:
+      background-color 0.5s var(--ease-out-expo),
+      border-color 0.5s var(--ease-out-expo),
+      box-shadow 0.5s var(--ease-out-expo);
+  }
+
+  /* The light that collects along the top of a real pane of glass. */
+  .glass-panel::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      rgb(255 255 255 / 0.07),
+      transparent 55%
+    );
+  }
+
+  /* Off the hero the glass firms up a little — but only a little. It stays
+     obviously see-through, and it stays three floating objects. */
+  .glass-panel[data-scrolled="true"] {
+    background-color: rgb(8 10 10 / 0.38);
+    border-color: rgb(255 255 255 / 0.16);
+    box-shadow:
+      0 14px 40px -14px rgb(0 0 0 / 0.7),
+      inset 0 1px 0 rgb(255 255 255 / 0.12);
+  }
+
+  /*
+   * The open menu is a surface you read against, not a pane you look through.
+   * It keeps the same glass vocabulary but takes the opacity a modal needs, so
+   * the hero's own headline and brand plate don't show through the links.
+   */
+  .glass-panel[data-solid="true"] {
+    background-color: rgb(8 10 10 / 0.95);
+  }
+
+  /* Without a blurred backdrop the slab has to carry the contrast on its own. */
+  @supports not (
+    (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+  ) {
+    .glass-panel {
+      background-color: rgb(8 10 10 / 0.88);
+    }
+
+    .glass-panel[data-scrolled="true"] {
+      background-color: rgb(8 10 10 / 0.94);
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Hero brand plate
+
+     Sits on top of the headline as part of the same lockup, so it holds at
+     full strength for the whole scene: no progress-driven fade and no drift.
+     Anything that moved it independently of the headline would undo the point
+     of putting the two in one column. The glow is the only treatment, and it
+     is there to seat the mark on moving footage rather than to animate it.
+     ------------------------------------------------------------------------ */
+
+  .hero-logo {
+    opacity: 1;
+    filter: drop-shadow(0 0 28px rgb(242 210 10 / 0.22));
+    /* Phone and tablet are sized for the frame, not for the clause: the mark
+       would be unreadably small at the Arabic clause width on a 390px screen. */
+    width: min(56vw, 200px);
+  }
+
+  @media (min-width: 640px) {
+    .hero-logo {
+      width: min(40vw, 22vh, 300px);
+    }
+  }
+
+  /* From `lg` the mark takes the clause's own width, computed rather than
+     measured — see the note beside `--hero-clause-ratio` above. */
+  @media (min-width: 1024px) {
+    .hero-logo {
+      width: calc(var(--hero-clause-size) * var(--hero-clause-ratio));
+    }
+  }
+
+  /* ------------------------------------------------------------------------
+     Scroll scenes
+
+     `--p` is the 0→1 scene progress, written once per frame by
+     ScrollVideoScene. Everything below derives from it in CSS, which keeps
+     scrolling off the React render path entirely and makes reverse scrolling
+     exact rather than approximate.
+     ------------------------------------------------------------------------ */
+
+  .scene-stage {
+    --p: 0;
+  }
+
+  /* The video fades over its own poster once it can actually paint frames. */
+  .scene-video {
+    opacity: 0;
+    transition: opacity 0.6s var(--ease-out-expo);
+  }
+
+  .scene-video[data-ready="true"] {
+    opacity: 1;
+  }
+
+  .scroll-chapter {
+    --in: clamp(0, calc((var(--p, 0) - var(--start)) / var(--fade)), 1);
+    --out: clamp(0, calc((var(--p, 0) - var(--end)) / var(--fade)), 1);
+
+    opacity: calc(var(--in) * (1 - var(--out)));
+    transform: translate3d(
+      0,
+      calc((1 - var(--in)) * 1.75rem + var(--out) * -1.75rem),
+      0
+    );
+    will-change: opacity, transform;
+  }
+
+  /*
+   * A chapter that hasn't arrived yet is still in the tab order, and tabbing
+   * to a control you cannot see is disorienting. Focus anywhere inside a
+   * chapter reveals it, so keyboard order and what's on screen agree.
+   */
+  .scroll-chapter:focus-within {
+    opacity: 1;
+    transform: none;
+  }
+
+  .progress-rail {
+    display: flex;
+    align-items: stretch;
+    gap: 0.875rem;
+  }
+
+  .progress-rail__track {
+    position: relative;
+    width: 2px;
+    background-color: var(--color-rule-strong);
+  }
+
+  .progress-rail__fill {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    width: 100%;
+    height: calc(var(--p, 0) * 100%);
+    background-color: var(--color-signal);
+  }
+
+  .progress-rail__stops {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .progress-rail__stop {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    text-align: end;
+    /* Passed each stop → the label lifts out of grey into full contrast. */
+    --reached: clamp(0, calc((var(--p, 0) - var(--at)) * 24), 1);
+  }
+
+  .progress-rail__tick {
+    display: block;
+    width: 0.75rem;
+    height: 1px;
+    background-color: var(--color-rule-strong);
+  }
+
+  .progress-rail__label {
+    font-family: var(--font-mono);
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: color-mix(
+      in srgb,
+      var(--color-signal) calc(var(--reached) * 100%),
+      var(--color-sage)
+    );
+  }
+
+  :lang(ar) .progress-rail__label {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+
+  /* ------------------------------------------------------------------------
+     Carousels
+
+     One interaction language shared by Training and Branches. Movement is the
+     browser's own overflow scrolling with snap points; the JS in Carousel.tsx
+     only ever asks it to scroll. Everything here is written with logical
+     properties, so the same rules produce a left-to-right track in English and
+     a right-to-left one in Arabic with no mirrored overrides.
+     ------------------------------------------------------------------------ */
+
+  .carousel-track {
+    display: flex;
+    align-items: stretch;
+    gap: 1rem;
+    overflow-x: auto;
+    overscroll-behavior-inline: contain;
+    scroll-snap-type: inline mandatory;
+    /* Momentum scrolling on iOS. */
+    -webkit-overflow-scrolling: touch;
+    /* The bar would sit under the cards' shadow and read as a stray hairline;
+       the controls, the rail and the peeking next card carry the affordance. */
+    scrollbar-width: none;
+    /* Snapped cards land on the page's own text column, not on the very edge
+       of the bleed. Overridden per breakpoint by the utility classes on the
+       track so it always matches the container's padding. */
+    scroll-padding-inline-start: 1.25rem;
+    padding-inline: 1.25rem;
+    /* Room for the focus ring and the cards' hover lift. */
+    padding-block: 0.5rem;
+    margin-block: -0.5rem;
+    list-style: none;
+  }
+
+  .carousel-track::-webkit-scrollbar {
+    display: none;
+  }
+
+  .carousel-track > * {
+    flex: 0 0 auto;
+    scroll-snap-align: start;
+    /* Never skip a card when a swipe carries momentum past it. */
+    scroll-snap-stop: always;
+    /*
+     * Every card is a containing block. This is load-bearing, not tidiness.
+     *
+     * `.sr-only` is `position: absolute` with no offsets, so it sits at its
+     * static position but resolves its containing block to the nearest
+     * positioned ancestor. With static cards that ancestor is the `relative`
+     * <section> *outside* the scroll container — so the track's `overflow`
+     * cannot clip it, and one visually-hidden span sitting deep inside the
+     * scrolled content stretches the whole document's scrollable width. The
+     * page then scrolls sideways by hundreds of pixels with nothing visible
+     * to explain why. Containing it here fixes every card in every carousel,
+     * including any that a future card design forgets to mark `relative`.
+     */
+    position: relative;
+  }
+
+  @media (min-width: 640px) {
+    .carousel-track {
+      gap: 1.25rem;
+      padding-inline: 2rem;
+      scroll-padding-inline-start: 2rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .carousel-track {
+      gap: 1.5rem;
+      padding-inline: 3.5rem;
+      scroll-padding-inline-start: 3.5rem;
+    }
+  }
+
+  /* Same squircle and glass as the header slabs, at control size. 48px square
+     clears the 44px minimum target on every breakpoint. */
+  .carousel-control {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 3rem;
+    block-size: 3rem;
+    flex: 0 0 auto;
+    border-radius: 1rem;
+    color: var(--color-bone);
+    background-color: rgb(8 10 10 / 0.24);
+    border: 1px solid rgb(255 255 255 / 0.12);
+    box-shadow:
+      0 10px 30px -12px rgb(0 0 0 / 0.55),
+      inset 0 1px 0 rgb(255 255 255 / 0.1);
+    backdrop-filter: blur(28px) saturate(160%) brightness(0.7);
+    -webkit-backdrop-filter: blur(28px) saturate(160%) brightness(0.7);
+    transition:
+      color 0.25s var(--ease-out-expo),
+      border-color 0.25s var(--ease-out-expo),
+      background-color 0.25s var(--ease-out-expo),
+      opacity 0.25s var(--ease-out-expo);
+  }
+
+  .carousel-control:hover {
+    color: var(--color-signal);
+    border-color: var(--color-signal);
+  }
+
+  /*
+   * The end of the track, stated visually.
+   *
+   * These stay focusable and stay in the tab order — `aria-disabled` carries
+   * the state to assistive technology — so reaching the last card with the
+   * keyboard never drops focus to the top of the document.
+   */
+  .carousel-control[aria-disabled="true"] {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  .carousel-control[aria-disabled="true"]:hover {
+    color: var(--color-bone);
+    border-color: rgb(255 255 255 / 0.12);
+  }
+
+  /*
+   * Branch card widths — the next-card preview.
+   *
+   * Sized so a card is always *visibly* cut at the trailing edge rather than
+   * neatly finished. Earlier sizing left the third card 83% visible from 1280
+   * up, which was enough for its title, chips and both buttons to fit inside
+   * the visible part: the row read as a completed three-card grid and nobody
+   * went looking for a fourth branch. At 1024 it failed the other way, leaving
+   * a 15% sliver that reads as a rendering artefact rather than an invitation.
+   *
+   * Solved for instead: width = (content − gaps) / (n + 0.4), so `n` cards land
+   * full and the next is cut around 40% — past its padding and into its
+   * content, which is what actually signals that the row continues.
+   *
+   *   1024–1439 : 2 full + ~40%
+   *   1440 and up: 3 full + ~44%  (the container caps at 1440, so this holds
+   *                                at 1920 and beyond)
+   *
+   * Written here rather than as Tailwind width utilities because the two
+   * desktop steps need a guaranteed cascade order, and `lg:` and an arbitrary
+   * `min-[1440px]:` variant are emitted in an order that let the 1024 rule win
+   * at 1440. One rule, ascending media queries, no ambiguity.
+   */
+  .branch-card {
+    width: 84%;
+  }
+
+  @media (min-width: 640px) {
+    .branch-card {
+      width: 58%;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .branch-card {
+      width: 40%;
+    }
+  }
+
+  @media (min-width: 1440px) {
+    .branch-card {
+      width: 27.5%;
+    }
+  }
+
+  .carousel-rail {
+    position: relative;
+    block-size: 2px;
+    inline-size: 100%;
+    max-inline-size: 16rem;
+    background-color: var(--color-rule-strong);
+  }
+
+  .carousel-rail__fill {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    block-size: 100%;
+    background-color: var(--color-signal);
+    transition: inline-size 0.45s var(--ease-out-expo);
+  }
+
+  /* Underline that draws in from the leading edge, direction-aware. */
+  .link-underline {
+    position: relative;
+  }
+
+  .link-underline::after {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: -0.25rem;
+    height: 1px;
+    width: 100%;
+    background-color: currentColor;
+    transform: scaleX(0);
+    transform-origin: var(--underline-origin, left);
+    transition: transform 0.35s var(--ease-out-expo);
+  }
+
+  [dir="rtl"] .link-underline::after {
+    --underline-origin: right;
+  }
+
+  .link-underline:hover::after,
+  .link-underline:focus-visible::after {
+    transform: scaleX(1);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Short desktops — the hero lockup's height guard
+
+   The mark is locked to the width of the first headline clause (measured in
+   `HeroScene`). At 900px tall and above the whole lockup — mark, three
+   clauses, lede, buttons — still fits the frame at that width. On a 720–800px
+   laptop it does not: the mark is around 200px tall there, and the buttons end
+   up below the fold of a *sticky* scene, where no amount of scrolling will
+   ever reach them.
+
+   Height-scoped rather than a `vh` term inside the width, because a single
+   `min(width, Xvh)` cannot both leave the clause match intact at 900px and
+   shrink far enough at 720px: the clause width tracks viewport *width*, while
+   the constraint is viewport *height*. Scoping it this way keeps the exact
+   match everywhere it fits and gives way only where it cannot.
+
+   Deliberately outside `@layer components`: the width it overrides is a
+   Tailwind utility, and utilities are a later layer than components, so a
+   layered rule here would lose the cascade no matter how specific it is.
+   -------------------------------------------------------------------------- */
+
+@media (min-width: 1024px) and (max-height: 800px) {
+  .hero-logo {
+    width: min(calc(var(--hero-clause-size) * var(--hero-clause-ratio)), 26vh);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Reduced motion
+
+   Everything scroll-driven is additionally guarded in JS; this is the CSS
+   half of the same contract.
+   -------------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Chapters become ordinary, fully visible copy. */
+  .scroll-chapter {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  /*
+   * Snapping itself is not motion — it is where a scroll comes to rest — but
+   * a mandatory snap turns a small deliberate nudge into a jump across a card.
+   * Proximity keeps the alignment without taking the scroll away from you.
+   * The buttons additionally scroll with `behavior: auto` under this setting.
+   */
+  .carousel-track {
+    scroll-snap-type: inline proximity;
+    scroll-behavior: auto !important;
+  }
+
+  .carousel-rail__fill {
+    transition: none !important;
+  }
 }

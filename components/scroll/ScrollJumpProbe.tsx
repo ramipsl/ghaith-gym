@@ -1,55 +1,94 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /**
  * Opt-in scroll-jump recorder.
  *
- * Off unless the URL carries `?scrolldebug=1`, so it costs a single string
- * comparison for every other visit and ships no observers, no listeners and no
- * timers. It exists because the scrollbar jump was reported from real browsing
- * and could not be reproduced in an automated browser: this is how a real
- * session can capture it.
+ * Absent unless the URL carries `?scrolldebug=1`. Without it this renders
+ * `null` and its effect returns before creating a single observer, listener or
+ * timer, so an ordinary visit pays one string comparison and nothing else.
+ *
+ * Why it has a panel
+ * ------------------
+ * The first version reported only through `window.__scrollTrace` and a
+ * `console.info`. That is a Chrome-shaped assumption: on Safari — and
+ * especially on iOS Safari — getting to a console at all means attaching a Mac
+ * and Web Inspector, which is not something you can do at the moment a bug
+ * happens to appear. So the readout is now on the page: a small fixed panel
+ * that shows recording is live, counts jumps as they happen, and copies the
+ * whole trace to the clipboard from a button. `window.__scrollTrace` is still
+ * set for anyone who does have a console.
+ *
+ * The panel is `position: fixed` with its own stacking context and is never in
+ * flow, so it cannot change the document's height, the scroll extent, or the
+ * scrollbar — which matters, because those are the very things being measured.
  *
  * What it records
  * ---------------
- * The scrollbar thumb's own position — `scrollY / (scrollHeight - innerHeight)`
- * — once per frame, alongside the three values that can move it. When the thumb
- * goes *up*, the entry is attributed to whichever of them changed, and the
- * layout shifts, DOM mutations and programmatic scrolls from the preceding
- * second are attached to it.
+ * Every frame: the scrollbar thumb's own normalized position
+ * (`scrollY / (scrollHeight - innerHeight)`) plus the three values that can
+ * move it, the locale path, and the hash. When the thumb moves *up*, the entry
+ * is attributed to whichever input changed and carries the preceding few
+ * seconds of layout shifts, DOM mutations, route changes and programmatic
+ * scrolls with it.
  *
- * Cost while running: one `requestAnimationFrame` loop writing to a ring
- * buffer, plus observers the browser is already running for its own metrics.
- * It never writes to the DOM and never touches the scroll position.
+ * Nothing personal is captured: element tag names, class names, ids and
+ * numbers. No form values, no storage, no cookies, no URLs beyond the site's
+ * own path and hash.
  *
  * How to use it
  * -------------
- *   1. Load any page with `?scrolldebug=1`, e.g. `/en?scrolldebug=1`.
- *   2. Browse until the jump happens.
- *   3. In the console run `copy(__scrollTrace())` — the trace is now on the
- *      clipboard — or `__scrollTrace()` to read it inline.
- *
- * `__scrollTrace()` returns `{ jumps, shifts, events, frames }`, newest last.
- * `jumps` is the interesting part: each entry says whether `scrollY`,
- * `scrollHeight` or `innerHeight` moved, and what happened just before.
+ *   1. Open any page with `?scrolldebug=1` — e.g. `/ar?scrolldebug=1`.
+ *   2. Browse until the page jumps. The panel's counter increments.
+ *   3. Press "Copy trace" and paste it wherever it needs to go.
  */
-export function ScrollJumpProbe() {
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    if (!new URLSearchParams(window.location.search).has("scrolldebug")) return;
 
-    /** Ring buffers, so an hour of browsing cannot grow without bound. */
+/** Roughly six seconds of frames at 60fps — "the preceding few seconds". */
+const FRAME_BUFFER = 360;
+
+/**
+ * Is `?scrolldebug` on the URL?
+ *
+ * Read through `useSyncExternalStore` rather than during render, because the
+ * query string is not part of the server's output: the server always says
+ * "off", the client answers for real on the first commit, and React reconciles
+ * the two without a hydration mismatch. The subscription is a no-op — the flag
+ * is fixed for the life of the document.
+ */
+const subscribeToNothing = () => () => {};
+const readDebugFlag = () =>
+  new URLSearchParams(window.location.search).has("scrolldebug");
+const debugOffOnServer = () => false;
+
+export function ScrollJumpProbe() {
+  const active = useSyncExternalStore(
+    subscribeToNothing,
+    readDebugFlag,
+    debugOffOnServer,
+  );
+  const [copied, setCopied] = useState<string | null>(null);
+  const traceRef = useRef<(() => unknown) | null>(null);
+  const readoutRef = useRef<HTMLPreElement>(null);
+  const countRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!active) return;
+
     const cap = <T,>(arr: T[], n: number) => {
       if (arr.length > n) arr.splice(0, arr.length - n);
     };
-    const frames: {
+    type Frame = {
       t: number;
       y: number;
       sh: number;
       ih: number;
+      vv: number;
       norm: number;
-    }[] = [];
+      path: string;
+      hash: string;
+    };
+    const frames: Frame[] = [];
     const shifts: unknown[] = [];
     const events: unknown[] = [];
     const jumps: unknown[] = [];
@@ -62,6 +101,7 @@ export function ScrollJumpProbe() {
 
     const observers: { disconnect(): void }[] = [];
 
+    // --- layout shifts (Chromium-only API; absent in Safari, which is fine) --
     try {
       const po = new PerformanceObserver((list) => {
         for (const entry of list.getEntries()) {
@@ -95,7 +135,7 @@ export function ScrollJumpProbe() {
       po.observe({ type: "layout-shift", buffered: true });
       observers.push(po);
     } catch {
-      /* layout-shift is Chromium-only; everything else still records. */
+      log("note", "layout-shift observer unavailable (expected on WebKit)");
     }
 
     const mo = new MutationObserver((records) => {
@@ -113,21 +153,51 @@ export function ScrollJumpProbe() {
     mo.observe(document.documentElement, { childList: true, subtree: true });
     observers.push(mo);
 
+    // --- programmatic scrolling, so a jump can name its caller --------------
+    const originalScrollTo = window.scrollTo;
+    const originalScrollBy = window.scrollBy;
+    const wrapScroll =
+      (name: string, original: (...a: never[]) => void) =>
+      (...args: never[]) => {
+        log(name, JSON.stringify(args).slice(0, 120));
+        return original.apply(window, args);
+      };
+    window.scrollTo = wrapScroll(
+      "window.scrollTo",
+      originalScrollTo as (...a: never[]) => void,
+    ) as typeof window.scrollTo;
+    window.scrollBy = wrapScroll(
+      "window.scrollBy",
+      originalScrollBy as (...a: never[]) => void,
+    ) as typeof window.scrollBy;
+
     const onHash = () => log("hashchange", location.hash);
     window.addEventListener("hashchange", onHash);
+    const onPop = () => log("popstate", location.pathname + location.hash);
+    window.addEventListener("popstate", onPop);
 
     let raf = 0;
     const tick = () => {
       const de = document.documentElement;
       const max = de.scrollHeight - window.innerHeight;
-      const sample = {
+      const sample: Frame = {
         t: now(),
         y: Math.round(window.scrollY),
         sh: de.scrollHeight,
         ih: window.innerHeight,
+        vv: window.visualViewport
+          ? Math.round(window.visualViewport.height)
+          : -1,
         norm: max > 0 ? window.scrollY / max : 0,
+        path: location.pathname,
+        hash: location.hash,
       };
       const prev = frames[frames.length - 1];
+
+      if (prev && prev.path !== sample.path) {
+        log("route", `${prev.path} -> ${sample.path}`);
+      }
+
       if (prev && sample.norm < prev.norm - 0.0015) {
         jumps.push({
           t: sample.t,
@@ -142,31 +212,136 @@ export function ScrollJumpProbe() {
                 : sample.ih < prev.ih
                   ? `innerHeight ${prev.ih} -> ${sample.ih}`
                   : "unattributed",
+          routeChanged: prev.path !== sample.path,
+          hashChanged: prev.hash !== sample.hash,
           focused: document.activeElement?.nodeName ?? "-",
-          precedingShifts: shifts.slice(-4),
-          precedingEvents: events.slice(-8),
+          // The preceding few seconds, carried with the jump itself.
+          precedingFrames: frames.slice(-FRAME_BUFFER),
+          precedingShifts: shifts.slice(-6),
+          precedingEvents: events.slice(-12),
         });
-        cap(jumps, 50);
+        cap(jumps, 25);
+        if (countRef.current)
+          countRef.current.textContent = String(jumps.length);
       }
+
       frames.push(sample);
-      cap(frames, 900);
+      cap(frames, FRAME_BUFFER * 2);
+
+      // Written straight to the DOM rather than through React state: this runs
+      // every frame, and re-rendering at 60fps would itself be a cost worth
+      // measuring.
+      if (readoutRef.current) {
+        readoutRef.current.textContent =
+          `y ${sample.y}  norm ${sample.norm.toFixed(4)}\n` +
+          `sh ${sample.sh}  ih ${sample.ih}  vv ${sample.vv}\n` +
+          `${sample.path}${sample.hash}`;
+      }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
 
+    const buildTrace = () => ({
+      userAgent: navigator.userAgent,
+      viewport: { w: window.innerWidth, h: window.innerHeight },
+      jumps,
+      shifts,
+      events,
+      frames: frames.slice(-FRAME_BUFFER),
+    });
+    traceRef.current = buildTrace;
+
     const w = window as typeof window & { __scrollTrace?: () => unknown };
-    w.__scrollTrace = () => ({ jumps, shifts, events, frames });
-    console.info(
-      "[scrolldebug] recording. Run copy(__scrollTrace()) after the jump.",
-    );
+    w.__scrollTrace = buildTrace;
 
     return () => {
       cancelAnimationFrame(raf);
       observers.forEach((o) => o.disconnect());
       window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("popstate", onPop);
+      window.scrollTo = originalScrollTo;
+      window.scrollBy = originalScrollBy;
+      traceRef.current = null;
       delete w.__scrollTrace;
     };
-  }, []);
+  }, [active]);
 
-  return null;
+  if (!active) return null;
+
+  const copy = async () => {
+    const text = JSON.stringify(traceRef.current?.() ?? {}, null, 1);
+    try {
+      // The click is the user gesture Safari requires for clipboard access.
+      await navigator.clipboard.writeText(text);
+      setCopied("copied");
+    } catch {
+      // Older WebKit without the async clipboard API: fall back to a
+      // throwaway textarea and the legacy command.
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      setCopied(ok ? "copied" : "copy failed");
+    }
+    window.setTimeout(() => setCopied(null), 2000);
+  };
+
+  return (
+    /*
+     * `position: fixed` and never in flow, so the panel cannot alter document
+     * height, scroll extent or the scrollbar — the exact quantities under
+     * measurement. `dir="ltr"` keeps the readout in one orientation on the
+     * Arabic route, and a high z-index keeps it above the sticky scenes.
+     */
+    <div
+      dir="ltr"
+      data-scrolldebug="1"
+      style={{
+        position: "fixed",
+        insetInlineStart: 8,
+        insetBlockEnd: 8,
+        zIndex: 2147483647,
+        background: "rgba(8,10,10,0.92)",
+        color: "#f3f0e8",
+        border: "1px solid #f2d20a",
+        borderRadius: 6,
+        padding: "8px 10px",
+        font: "11px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace",
+        maxWidth: 260,
+        pointerEvents: "auto",
+      }}
+    >
+      <div style={{ color: "#f2d20a", marginBottom: 4 }}>
+        ● scrolldebug — jumps: <span ref={countRef}>0</span>
+      </div>
+      <pre
+        ref={readoutRef}
+        style={{ margin: 0, whiteSpace: "pre", fontSize: 11 }}
+      >
+        …
+      </pre>
+      <button
+        type="button"
+        onClick={copy}
+        style={{
+          marginTop: 6,
+          width: "100%",
+          minHeight: 32,
+          background: "#f2d20a",
+          color: "#080a0a",
+          border: 0,
+          borderRadius: 4,
+          font: "inherit",
+          fontWeight: 700,
+          cursor: "pointer",
+        }}
+      >
+        {copied ?? "Copy trace"}
+      </button>
+    </div>
+  );
 }

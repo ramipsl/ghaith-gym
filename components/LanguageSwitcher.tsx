@@ -16,8 +16,30 @@ export interface LanguageSwitcherProps {
  *
  * Rendered as real links to real URLs, so it works with the keyboard, with
  * middle-click, and before hydration. The click handler only adds a nicety:
- * it carries the current hash across so switching language keeps the reader
- * where they were on the page.
+ * it carries the current hash across so a copied URL still means something.
+ *
+ * Why `scroll={false}` is load-bearing
+ * ------------------------------------
+ * Next's router scrolls on navigation by default, and switching locale is a
+ * navigation. That default lost the reader's place in three different ways,
+ * every time, in every browser:
+ *
+ *   - No hash (the common case — the reader arrived by scrolling): the router
+ *     scrolled to the top of the document. A reader 4,000px down was thrown
+ *     back to the hero.
+ *   - A stale hash (the reader clicked a nav anchor earlier, then kept
+ *     scrolling — the hash outlives the visit to that section): the router
+ *     scrolled back to that old anchor, often several sections up.
+ *   - The current section's own hash: the router scrolled to the *start* of
+ *     that section, which inside a 280vh scroll-driven scene means being
+ *     dumped at scene progress 0 no matter how far in the reader was.
+ *
+ * Suppressing the router's scroll is the whole fix: the reader simply stays
+ * at the offset they were already at. Nothing is captured, nothing is
+ * restored, no timers, no scroll position is ever forced — the page just isn't
+ * moved in the first place. The locale's own text metrics still shift section
+ * offsets a little (Arabic and English do not set to the same height), which
+ * is measured and asserted in `scripts/scroll-stability.mjs`.
  */
 export function LanguageSwitcher({
   locale,
@@ -57,6 +79,7 @@ export function LanguageSwitcher({
             href={href}
             hrefLang={target}
             lang={target}
+            scroll={false}
             aria-current={isCurrent ? "true" : undefined}
             aria-label={
               isCurrent
@@ -82,7 +105,10 @@ export function LanguageSwitcher({
               const { hash } = window.location;
               if (hash) {
                 event.preventDefault();
-                router.push(`${href}${hash}`);
+                /* Same reason as `scroll={false}` on the Link above: keep the
+                   hash in the URL for anyone who copies it, but do not let it
+                   drag the viewport to that anchor. */
+                router.push(`${href}${hash}`, { scroll: false });
               }
             }}
             className={[

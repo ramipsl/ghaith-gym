@@ -14,6 +14,8 @@
     "test:scenes": "node scripts/scene-init.mjs",
     "test:carousel": "node scripts/carousel.mjs",
     "test:scroll": "node scripts/scroll-stability.mjs",
+    "test:locale-scroll": "node scripts/locale-scroll.mjs",
+    "test:scrolldebug": "node scripts/scrolldebug-panel.mjs",
     "test:mobile-audit": "node scripts/mobile-audit.mjs",
     "logo:alpha": "node scripts/make-transparent-logo.mjs",
     "logo:hero": "node scripts/make-hero-logo.mjs"
@@ -32,6 +34,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.12",
+    "playwright": "^1.62.1",
     "puppeteer-core": "^25.4.0",
     "tailwindcss": "^4",
     "typescript": "^5"

@@ -168,10 +168,10 @@ export function HeroScene({ locale }: HeroSceneProps) {
   return (
     <ScrollVideoScene
       id="experience"
+      sceneKey="hero"
+      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.hero.posterAlt}
-      desktop={media.desktop}
-      mobile={media.mobile}
       scrollLengthVh={260}
       lazy={false}
       reducedMotionFallback={

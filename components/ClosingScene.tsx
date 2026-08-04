@@ -83,10 +83,10 @@ export function ClosingScene({ locale }: { locale: Locale }) {
   return (
     <ScrollVideoScene
       id="contact"
+      sceneKey="closing"
+      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.closing.posterAlt}
-      desktop={media.desktop}
-      mobile={media.mobile}
       scrollLengthVh={220}
       reducedMotionFallback={
         <ReducedMotionPoster

@@ -457,10 +457,37 @@
   .scene-video {
     opacity: 0;
     transition: opacity 0.6s var(--ease-out-expo);
+    /*
+     * Composite the scrubbed media on its own layer.
+     *
+     * Deliberately only on this element — the sticky media layer — and not on
+     * the stage, the sections or anything else. Promoting large elements
+     * wholesale costs GPU memory, which is the resource mobile Safari is
+     * stingiest with, and this is the one element whose texture is replaced on
+     * every seek. `will-change` is *not* set: it was measured and made no
+     * difference here beyond what the transform already gives, and it would
+     * keep the layer promoted for the life of the page.
+     */
+    transform: translate3d(0, 0, 0);
+    backface-visibility: hidden;
   }
 
   .scene-video[data-ready="true"] {
     opacity: 1;
+  }
+
+  /* Indeterminate loader: says "working", never implies a position. */
+  .scene-loader__sweep {
+    animation: scene-loader-sweep 1.1s var(--ease-in-out-quint) infinite;
+  }
+
+  @keyframes scene-loader-sweep {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
   }
 
   .scroll-chapter {

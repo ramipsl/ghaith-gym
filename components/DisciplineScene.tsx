@@ -34,10 +34,10 @@ export function DisciplineScene({ locale }: { locale: Locale }) {
   return (
     <ScrollVideoScene
       id="disciplines"
+      sceneKey="disciplines"
+      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.disciplines.posterAlt}
-      desktop={media.desktop}
-      mobile={media.mobile}
       scrollLengthVh={280}
       reducedMotionFallback={
         <ReducedMotionPoster

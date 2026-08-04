@@ -5,6 +5,7 @@ import { BrandStory } from "@/components/BrandStory";
 import { ClosingScene } from "@/components/ClosingScene";
 import { DisciplineScene } from "@/components/DisciplineScene";
 import { HeroScene } from "@/components/HeroScene";
+import { SceneMediaProvider } from "@/components/scroll/SceneMediaProvider";
 import { ScrollJumpProbe } from "@/components/scroll/ScrollJumpProbe";
 import { Services } from "@/components/Services";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -16,7 +17,12 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
   if (!isLocale(lang)) notFound();
 
   return (
-    <>
+    /*
+     * Owns the scene videos: downloads the one derivative this viewport needs,
+     * holds the blobs at module scope so a locale switch re-uses them, and
+     * keeps a loading overlay up until every scene can paint its parked frame.
+     */
+    <SceneMediaProvider locale={lang}>
       <SiteHeader locale={lang} />
 
       {/* Inert unless the URL carries `?scrolldebug=1`. See the component. */}
@@ -47,6 +53,6 @@ export default async function HomePage({ params }: PageProps<"/[lang]">) {
       </main>
 
       <SiteFooter locale={lang} />
-    </>
+    </SceneMediaProvider>
   );
 }

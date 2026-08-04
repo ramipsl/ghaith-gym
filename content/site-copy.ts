@@ -263,6 +263,13 @@ const ar = {
     /* Names the scrollable track itself, which is focusable so it can be
        scrolled with the arrow keys. */
     carouselTrack: "قائمة قابلة للتمرير أفقياً",
+    /* Shown while the scene videos download on a first visit. */
+    loading: "جاري تحضير المشاهد",
+    loadingFailed: "تعذّر تحميل المشاهد",
+    loadingRetry: "إعادة المحاولة",
+    loadingSkip: "المتابعة بدون فيديو",
+    /* Shown inside a scene the reader reached before its video finished. */
+    preparingVideo: "جاري تحضير الفيديو…",
   },
 };
 
@@ -496,6 +503,11 @@ const en: SiteCopy = {
     carouselPrevious: "Previous",
     carouselNext: "Next",
     carouselTrack: "Horizontally scrollable list",
+    loading: "Preparing the scenes",
+    loadingFailed: "The scenes could not be loaded",
+    loadingRetry: "Retry",
+    loadingSkip: "Continue without videos",
+    preparingVideo: "Preparing video…",
   },
 };
 

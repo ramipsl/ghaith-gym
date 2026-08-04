@@ -16,6 +16,7 @@
     "test:scroll": "node scripts/scroll-stability.mjs",
     "test:locale-scroll": "node scripts/locale-scroll.mjs",
     "test:scrolldebug": "node scripts/scrolldebug-panel.mjs",
+    "test:preload": "node scripts/scene-preload.mjs",
     "test:mobile-audit": "node scripts/mobile-audit.mjs",
     "logo:alpha": "node scripts/make-transparent-logo.mjs",
     "logo:hero": "node scripts/make-hero-logo.mjs"

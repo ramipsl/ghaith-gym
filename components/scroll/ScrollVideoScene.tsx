@@ -1,10 +1,12 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { ensureScrollTrigger } from "@/lib/gsap";
+import type { SceneKey } from "@/lib/scene-preload";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
+import { useSceneMedia } from "./SceneMediaProvider";
 
 export interface SceneSources {
   /** H.264 MP4 — the primary source. Most reliable to seek in every browser. */
@@ -15,6 +17,8 @@ export interface SceneSources {
 
 export interface ScrollVideoSceneProps {
   id: string;
+  /** Key into the scene manifest, so the preloader can hand over its blob. */
+  sceneKey: SceneKey;
   /**
    * Poster still. Also the LCP candidate that sits under the video, and the
    * native `poster` attribute. It is the exact first frame of the encoded MP4,
@@ -22,9 +26,6 @@ export interface ScrollVideoSceneProps {
    */
   poster: string;
   posterAlt: string;
-  desktop: SceneSources;
-  /** Smaller derivative used on narrow screens and data-saver connections. */
-  mobile: SceneSources;
   /**
    * Total scroll distance of the scene, in vh. One viewport of that is the
    * sticky stage itself, so 260 means roughly 160vh of actual scrubbing.
@@ -32,6 +33,8 @@ export interface ScrollVideoSceneProps {
   scrollLengthVh: number;
   /** Attach the video only when the scene approaches the viewport. */
   lazy?: boolean;
+  /** Localized "preparing video" note, shown if the reader outruns the load. */
+  preparingLabel: string;
   /** Overlay content — chapters and rails read progress from CSS. */
   children: ReactNode;
   /** Rendered instead of the scrubbed video under `prefers-reduced-motion`. */
@@ -76,12 +79,12 @@ const FRAME = 1 / 24;
  */
 export function ScrollVideoScene({
   id,
+  sceneKey,
   poster,
   posterAlt,
-  desktop,
-  mobile,
   scrollLengthVh,
   lazy = true,
+  preparingLabel,
   children,
   reducedMotionFallback,
   className = "",
@@ -91,7 +94,21 @@ export function ScrollVideoScene({
   const videoRef = useRef<HTMLVideoElement>(null);
 
   const reducedMotion = usePrefersReducedMotion();
-  const [sources, setSources] = useState<SceneSources | null>(null);
+  const media = useSceneMedia();
+
+  /*
+   * The only source this component ever attaches is a preloaded Blob, handed
+   * over by the provider. There is deliberately no network-URL fallback: that
+   * is what made a seek issue a byte-range request in the first place, and
+   * reintroducing it on a slow connection would restore exactly the stutter
+   * the preloader exists to remove. A scene with no blob yet simply shows its
+   * poster, which is a real frame of the same film.
+   */
+  const blobUrl = media?.urlFor(sceneKey) ?? null;
+  const sources = useMemo<SceneSources | null>(
+    () => (blobUrl ? { mp4: blobUrl } : null),
+    [blobUrl],
+  );
 
   /**
    * Which source has been parked on its correct frame and painted.
@@ -105,39 +122,40 @@ export function ScrollVideoScene({
   const activeKey = sources?.mp4 ?? null;
   const videoReady = activeKey !== null && readyKey === activeKey;
 
-  // --- Choose a derivative and attach it -------------------------------------
-  // Deliberately client-side: the right file depends on viewport width and the
-  // connection, and attaching it late keeps it off the critical path.
+  /*
+   * Tell the provider whether this scene can paint its parked frame. Only
+   * scene one gates the entry overlay, but every scene reports, because that
+   * is the difference between "the bytes arrived" and "the reader can see the
+   * right frame". Under reduced motion there is no video, so the scene reports
+   * ready immediately and never holds anything up.
+   */
+  const reportReady = media?.reportReady;
   useEffect(() => {
-    if (reducedMotion !== false) return;
+    if (!reportReady) return;
+    reportReady(sceneKey, reducedMotion === true ? true : videoReady);
+  }, [reportReady, sceneKey, videoReady, reducedMotion]);
 
-    const pickSources = () => {
-      const narrow = window.matchMedia("(max-width: 767px)").matches;
-      const connection = (
-        navigator as Navigator & { connection?: { saveData?: boolean } }
-      ).connection;
-      return narrow || connection?.saveData === true ? mobile : desktop;
-    };
-
+  /*
+   * Whether the reader is actually looking at this scene, used only to decide
+   * whether to show the "preparing video" note. Entering and leaving a section
+   * is not a per-scroll-event state change, and the note has to be announced
+   * by the scene the reader is in rather than by all three at once.
+   */
+  const [inView, setInView] = useState(false);
+  useEffect(() => {
     const node = sectionRef.current;
-    if (!node) return;
-
-    // The eager scene uses the same observer with a margin wide enough that it
-    // fires on the first callback. Going through the observer in both cases
-    // keeps the state update out of the effect body.
+    if (!node || reducedMotion !== false) return;
     const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setSources(pickSources());
-          observer.disconnect();
-        }
-      },
-      { rootMargin: lazy ? "150% 0px" : "400% 0px" },
+      (entries) => setInView(entries.some((e) => e.isIntersecting)),
+      { rootMargin: "0px" },
     );
-
     observer.observe(node);
     return () => observer.disconnect();
-  }, [desktop, mobile, lazy, reducedMotion]);
+  }, [reducedMotion]);
+
+  /* Still expected to arrive: no blob yet, and the reader has not opted out. */
+  const awaitingVideo =
+    reducedMotion === false && !blobUrl && media?.videoDisabled === false;
 
   // Re-run load() whenever the <source> list appears.
   useEffect(() => {
@@ -373,6 +391,28 @@ export function ScrollVideoScene({
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-t from-ink via-ink/60 to-ink/40"
         />
+
+        {/*
+          A quiet note for a reader who outran the background download.
+          Absolutely positioned inside the sticky stage, so it is not in flow
+          and cannot change the scene's dimensions or shift anything; the
+          scene stays scrollable and its poster stays up until the real frame
+          is ready. Rendered only for the scene actually on screen, so three
+          of them never announce at once.
+        */}
+        {awaitingVideo && inView && !videoReady ? (
+          <p
+            role="status"
+            aria-live="polite"
+            className="tech-label pointer-events-none absolute bottom-6 end-6 z-10 flex items-center gap-2 text-bone/70"
+          >
+            <span
+              aria-hidden="true"
+              className="scene-loader__sweep block h-px w-6 bg-signal"
+            />
+            {preparingLabel}
+          </p>
+        ) : null}
 
         {children}
       </div>

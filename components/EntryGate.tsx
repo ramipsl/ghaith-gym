@@ -5,6 +5,7 @@ import { useEffect, useId, useRef } from "react";
 
 import { LOCALES, type Locale } from "@/content/locales";
 import { ENTRY_COPY } from "@/content/site-copy";
+import { useHydrated } from "@/lib/use-hydrated";
 import { Wordmark } from "./Wordmark";
 
 /**
@@ -20,6 +21,20 @@ import { Wordmark } from "./Wordmark";
  * answering. If the videos are already in hand when they choose, the layer
  * simply goes; if not, the chosen button stays lit and a small spinner admits
  * that something is still happening.
+ *
+ * Honesty before hydration
+ * ------------------------
+ * The gate is server-rendered, so it is on screen well before React attaches
+ * any handler to it. Measured against the live site, that gap ran to one or
+ * two seconds and swallowed roughly one click in eight: the button looked
+ * completely normal, absorbed the press, and did nothing, stranding the reader
+ * on a door that would not open.
+ *
+ * So every control here is natively `disabled` until `useHydrated()` says its
+ * handler exists. Native `disabled` rather than a class or a guard clause,
+ * because it is the one mechanism that makes the button unclickable,
+ * unfocusable and announced as unavailable all at once — a control that cannot
+ * respond must not look, feel or read as though it can.
  */
 
 export type EntryPhase = "choosing" | "preparing" | "failed";
@@ -48,15 +63,20 @@ export function EntryGate({
 }: EntryGateProps) {
   const headingId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
+  const hydrated = useHydrated();
 
   /*
-   * Focus moves into the dialog on open and is trapped inside it. The page
-   * behind is fully covered, so anything reachable back there would be
-   * reachable but invisible — the classic way a modal strands a keyboard user.
+   * Focus moves into the dialog and is trapped inside it. The page behind is
+   * fully covered, so anything reachable back there would be reachable but
+   * invisible — the classic way a modal strands a keyboard user.
+   *
+   * Gated on `hydrated`: before that every button is `disabled` and therefore
+   * unfocusable, and putting focus on a control that cannot act is exactly the
+   * dead end this whole change exists to remove.
    */
   useEffect(() => {
     const root = rootRef.current;
-    if (!root) return;
+    if (!root || !hydrated) return;
 
     const focusables = () =>
       [...root.querySelectorAll<HTMLElement>("button:not([disabled])")].filter(
@@ -68,7 +88,15 @@ export function EntryGate({
     const initial =
       root.querySelector<HTMLElement>("[data-entry-selected='true']") ??
       focusables()[0];
-    initial?.focus();
+    /*
+     * `preventScroll`, always. The gate is a fixed overlay covering the
+     * viewport, so there is never anything to bring into view — but WebKit
+     * still scrolls the *document* to satisfy the focus, and on a locale switch
+     * (where the gate momentarily reopens while the new tree re-reports its
+     * parked scenes) that dragged the reader from wherever they were back to
+     * the top, defeating the language-switch scroll fix.
+     */
+    initial?.focus({ preventScroll: true });
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
@@ -89,7 +117,7 @@ export function EntryGate({
 
     root.addEventListener("keydown", onKeyDown);
     return () => root.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [hydrated]);
 
   const waiting = phase === "preparing";
   const failed = phase === "failed";
@@ -102,6 +130,8 @@ export function EntryGate({
       aria-label={ENTRY_COPY.dialogLabel}
       data-entry-gate="1"
       data-entry-phase={phase}
+      data-entry-hydrated={hydrated ? "true" : "false"}
+      aria-busy={!hydrated || waiting}
       /*
        * `position: fixed`, so it is never in flow: it cannot change
        * `scrollHeight`, cannot shift a pixel of the page underneath, and leaves
@@ -188,6 +218,14 @@ export function EntryGate({
                   data-entry-selected={isSelected ? "true" : "false"}
                   data-entry-locale={locale}
                   aria-busy={isSelected && waiting}
+                  /*
+                   * Native `disabled`, not a class or an early return in the
+                   * handler: it is the only thing that makes the control
+                   * unclickable, unfocusable and announced as unavailable at
+                   * the same time. A guard inside `onClick` would still let the
+                   * press land silently, which is the exact bug.
+                   */
+                  disabled={!hydrated}
                   onClick={() => onSelect(locale)}
                   className={`entry-gate__choice ${
                     isSelected ? "entry-gate__choice--active" : ""
@@ -209,7 +247,21 @@ export function EntryGate({
             aria-live="polite"
             className="flex min-h-5 items-center justify-center gap-2 text-xs text-sage"
           >
-            {waiting ? (
+            {!hydrated ? (
+              <>
+                <span aria-hidden="true" className="entry-gate__spinner" />
+                {/* Bilingual, because no language has been chosen yet — and
+                    stated at all, because a disabled control owes the reader
+                    a reason. */}
+                <span dir="ltr" className="flex items-center gap-2">
+                  <span lang="ar" dir="rtl">
+                    {ENTRY_COPY.oneMoment.ar}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span lang="en">{ENTRY_COPY.oneMoment.en}</span>
+                </span>
+              </>
+            ) : waiting ? (
               <>
                 <span aria-hidden="true" className="entry-gate__spinner" />
                 <span
@@ -245,9 +297,10 @@ export function EntryGate({
                 opt out. Bilingual until a language exists to speak. */}
             <button
               type="button"
+              disabled={!hydrated}
               onClick={onSkip}
               data-entry-skip="1"
-              className="text-xs text-sage underline-offset-4 transition-colors hover:text-bone hover:underline"
+              className="entry-gate__skip text-xs text-sage underline-offset-4 transition-colors hover:text-bone hover:underline"
             >
               {selected ? (
                 <span lang={selected} dir={selected === "en" ? "ltr" : "rtl"}>

@@ -522,6 +522,37 @@
     color: var(--color-ink);
   }
 
+  /*
+   * Before hydration every control is natively `disabled`, and it has to look
+   * it. A subdued, un-hoverable, wait-cursored button is the difference between
+   * "not yet" and the silent swallowed click this replaced.
+   */
+  .entry-gate[data-entry-hydrated="false"] {
+    cursor: wait;
+  }
+
+  .entry-gate__choice:disabled,
+  .entry-gate__skip:disabled,
+  .entry-gate .btn:disabled {
+    opacity: 0.45;
+    cursor: wait;
+  }
+
+  /* Hover must not suggest a control that cannot yet respond. */
+  .entry-gate__choice:disabled:hover {
+    border-color: var(--color-rule-strong);
+    color: var(--color-bone);
+  }
+
+  .entry-gate__skip:disabled:hover {
+    color: var(--color-sage);
+    text-decoration: none;
+  }
+
+  .entry-gate .btn:disabled:hover {
+    transform: none;
+  }
+
   .entry-gate__spinner {
     display: inline-block;
     inline-size: 0.75rem;

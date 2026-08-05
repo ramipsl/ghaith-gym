@@ -90,6 +90,56 @@ export function areAllDownloaded(): boolean {
   return allSources().every((url) => cache.get(url)?.objectUrl != null);
 }
 
+/**
+ * Whether the gate has already opened once in *this document*.
+ *
+ * Module scope, so it survives the provider being remounted by a locale
+ * switch but dies with the document on a real reload — which is exactly the
+ * distinction that matters. Without it, switching language reset the React
+ * state tracking which scenes had parked, the gate flashed back open for a few
+ * frames, and its focus handling put `html:focus-within` into effect. That
+ * turned on `scroll-behavior: smooth`, which in turn made ScrollTrigger's
+ * refresh — which zeroes the scroll to measure and then restores it — animate
+ * instead of jump, losing the restore and dropping the reader at the top.
+ *
+ * After a full reload this is `false` again, so a session that remembers a
+ * language but has lost its blobs still shows the gate while they rebuild,
+ * rather than letting anyone scrub over the network.
+ */
+let enteredThisDocument = false;
+
+/**
+ * Set alongside it: the gate has just been dismissed and focus still needs to
+ * be handed to the page.
+ *
+ * One-shot and document-scoped rather than a ref inside the provider, because
+ * the mount that opens the gate is often not the mount that closes it —
+ * choosing the language you are *not* currently on pushes a new route, and the
+ * provider is remounted while the old one is still fading. A per-mount flag
+ * loses the handoff there and drops the keyboard reader on `<body>`.
+ *
+ * It has to be one-shot for the opposite case: switching language from the
+ * header, already inside, must not focus anything. See the effect that consumes
+ * it for what a stray focus does to the scroll position.
+ */
+let focusHandoffPending = false;
+
+export function markEntered(): void {
+  enteredThisDocument = true;
+  focusHandoffPending = true;
+}
+
+export function hasEnteredThisDocument(): boolean {
+  return enteredThisDocument;
+}
+
+/** True at most once per dismissal; clears itself. */
+export function consumeFocusHandoff(): boolean {
+  const pending = focusHandoffPending;
+  focusHandoffPending = false;
+  return pending;
+}
+
 /** Test seam: how many object URLs are currently held. */
 export function liveObjectUrlCount(): number {
   let n = 0;

@@ -19,6 +19,9 @@ import {
   SCENE_KEYS,
   areAllDownloaded,
   chooseLocale,
+  consumeFocusHandoff,
+  hasEnteredThisDocument,
+  markEntered,
   objectUrlFor,
   preloadAll,
   readEntryState,
@@ -128,7 +131,19 @@ export function SceneMediaProvider({
    * second is what the reader actually sees.
    */
   const allParked = SCENE_KEYS.every((key) => parked.has(key));
-  const videosReady = downloaded && allParked;
+  /*
+   * `hasEnteredThisDocument()` is what keeps a locale switch from flashing the
+   * gate back open. Switching language remounts this provider, which empties
+   * `parked` — but the blobs are still in memory and the scenes re-park within
+   * a frame or two, so re-gating would be theatre. Worse than theatre: the
+   * reopened gate took focus, `html:focus-within` turned on smooth scrolling,
+   * and ScrollTrigger's measure-and-restore refresh then animated instead of
+   * jumping and dropped the reader at the top of the page.
+   *
+   * It is document-scoped, so a real reload — where the blobs genuinely are
+   * gone — still shows the gate while they rebuild.
+   */
+  const videosReady = (downloaded && allParked) || hasEnteredThisDocument();
 
   /*
    * The gate is open while a language is still unchosen, or while video is
@@ -146,6 +161,9 @@ export function SceneMediaProvider({
 
   useEffect(() => {
     if (gateOpen || closed) return;
+    // Record the crossing before the fade, so a locale switch that remounts
+    // mid-fade still knows the reader is already inside.
+    markEntered();
     // Asynchronous by construction: the unmount happens after the fade, and
     // this is the timer that ends it even where no transition event fires.
     const timer = window.setTimeout(() => setClosed(true), FADE_MS);
@@ -160,9 +178,19 @@ export function SceneMediaProvider({
    * start of the tab order with no sense of where the door went. `#main` is
    * already `tabIndex={-1}` for the skip link, so it can receive focus without
    * joining the tab order itself.
+   *
+   * Only when a gate was actually dismissed, which is what `consumeFocusHandoff`
+   * answers. Switching language from the header remounts this provider with the
+   * door already shut, and focusing `#main` there is not merely pointless —
+   * `html:focus-within` turns on `scroll-behavior: smooth`, which makes
+   * ScrollTrigger's refresh (it zeroes the scroll to measure, then restores it)
+   * *animate* the restore instead of jumping. The animation is then overtaken by
+   * the next frame and the reader slides from wherever they were back to the
+   * top. `preventScroll` does not help: the focus itself moves nothing, the CSS
+   * it activates does.
    */
   useEffect(() => {
-    if (!closed) return;
+    if (!closed || !consumeFocusHandoff()) return;
     const main = document.getElementById("main");
     // `preventScroll`, or focusing would scroll the reader to the top — the
     // exact class of jump this page has been debugged for twice already.

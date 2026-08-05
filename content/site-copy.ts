@@ -527,6 +527,8 @@ export const ENTRY_COPY = {
   /** Each button is labelled in the language it selects, never translated. */
   language: { ar: "العربية", en: "English" },
   preparing: { ar: "نحضّر التجربة…", en: "Preparing the experience…" },
+  /* Shown while the controls exist but their handlers do not yet. */
+  oneMoment: { ar: "لحظة واحدة…", en: "One moment…" },
   skip: { ar: "الدخول بدون فيديو", en: "Enter without videos" },
   retry: { ar: "إعادة المحاولة", en: "Retry" },
   failed: { ar: "تعذّر تحميل الفيديو", en: "The videos could not be loaded" },

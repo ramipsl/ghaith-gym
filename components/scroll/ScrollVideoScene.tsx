@@ -31,10 +31,8 @@ export interface ScrollVideoSceneProps {
    * sticky stage itself, so 260 means roughly 160vh of actual scrubbing.
    */
   scrollLengthVh: number;
-  /** Attach the video only when the scene approaches the viewport. */
+  /** First scene: its poster is fetched with priority rather than lazily. */
   lazy?: boolean;
-  /** Localized "preparing video" note, shown if the reader outruns the load. */
-  preparingLabel: string;
   /** Overlay content — chapters and rails read progress from CSS. */
   children: ReactNode;
   /** Rendered instead of the scrubbed video under `prefers-reduced-motion`. */
@@ -84,7 +82,6 @@ export function ScrollVideoScene({
   posterAlt,
   scrollLengthVh,
   lazy = true,
-  preparingLabel,
   children,
   reducedMotionFallback,
   className = "",
@@ -123,39 +120,17 @@ export function ScrollVideoScene({
   const videoReady = activeKey !== null && readyKey === activeKey;
 
   /*
-   * Tell the provider whether this scene can paint its parked frame. Only
-   * scene one gates the entry overlay, but every scene reports, because that
-   * is the difference between "the bytes arrived" and "the reader can see the
-   * right frame". Under reduced motion there is no video, so the scene reports
-   * ready immediately and never holds anything up.
+   * Tell the provider whether this scene can paint its parked frame. The entry
+   * gate waits for all three, because "the bytes arrived" and "the reader can
+   * see the right frame" are different claims and only the second one matters.
+   * Under reduced motion there is no video, so the scene reports ready at once
+   * and never holds the gate open.
    */
   const reportReady = media?.reportReady;
   useEffect(() => {
     if (!reportReady) return;
     reportReady(sceneKey, reducedMotion === true ? true : videoReady);
   }, [reportReady, sceneKey, videoReady, reducedMotion]);
-
-  /*
-   * Whether the reader is actually looking at this scene, used only to decide
-   * whether to show the "preparing video" note. Entering and leaving a section
-   * is not a per-scroll-event state change, and the note has to be announced
-   * by the scene the reader is in rather than by all three at once.
-   */
-  const [inView, setInView] = useState(false);
-  useEffect(() => {
-    const node = sectionRef.current;
-    if (!node || reducedMotion !== false) return;
-    const observer = new IntersectionObserver(
-      (entries) => setInView(entries.some((e) => e.isIntersecting)),
-      { rootMargin: "0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [reducedMotion]);
-
-  /* Still expected to arrive: no blob yet, and the reader has not opted out. */
-  const awaitingVideo =
-    reducedMotion === false && !blobUrl && media?.videoDisabled === false;
 
   // Re-run load() whenever the <source> list appears.
   useEffect(() => {
@@ -391,28 +366,6 @@ export function ScrollVideoScene({
           aria-hidden="true"
           className="absolute inset-0 bg-gradient-to-t from-ink via-ink/60 to-ink/40"
         />
-
-        {/*
-          A quiet note for a reader who outran the background download.
-          Absolutely positioned inside the sticky stage, so it is not in flow
-          and cannot change the scene's dimensions or shift anything; the
-          scene stays scrollable and its poster stays up until the real frame
-          is ready. Rendered only for the scene actually on screen, so three
-          of them never announce at once.
-        */}
-        {awaitingVideo && inView && !videoReady ? (
-          <p
-            role="status"
-            aria-live="polite"
-            className="tech-label pointer-events-none absolute bottom-6 end-6 z-10 flex items-center gap-2 text-bone/70"
-          >
-            <span
-              aria-hidden="true"
-              className="scene-loader__sweep block h-px w-6 bg-signal"
-            />
-            {preparingLabel}
-          </p>
-        ) : null}
 
         {children}
       </div>

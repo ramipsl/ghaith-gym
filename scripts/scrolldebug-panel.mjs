@@ -15,6 +15,7 @@
  * Usage: node scripts/scrolldebug-panel.mjs [--engine=webkit|chromium|all]
  */
 import { chromium, webkit } from "playwright";
+import { enterSite } from "./enter-site.mjs";
 
 const ORIGIN = process.env.ORIGIN ?? "http://localhost:3013";
 
@@ -48,6 +49,7 @@ for (const engine of ENGINES) {
       viewport: { width: 1440, height: 900 },
     });
     await plain.goto(`${ORIGIN}/${lang}`, { waitUntil: "networkidle" });
+    await enterSite(plain);
     await plain.evaluate(() => document.fonts.ready);
     const off = await plain.evaluate(() => ({
       panel: document.querySelectorAll("[data-scrolldebug]").length,
@@ -73,6 +75,7 @@ for (const engine of ENGINES) {
     await dbg.goto(`${ORIGIN}/${lang}?scrolldebug=1`, {
       waitUntil: "networkidle",
     });
+    await enterSite(dbg);
     await dbg.evaluate(() => document.fonts.ready);
     await dbg.waitForSelector("[data-scrolldebug]", { timeout: 10000 });
 

@@ -29,6 +29,7 @@
  * Usage: node scripts/scroll-stability.mjs
  */
 import puppeteer from "puppeteer-core";
+import { enterSite } from "./enter-site.mjs";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const ORIGIN = process.env.ORIGIN ?? "http://localhost:3013";
@@ -170,6 +171,7 @@ for (const vp of VIEWPORTS) {
       waitUntil: "domcontentloaded",
       timeout: 60000,
     });
+    await enterSite(page);
     await page.mouse.move(Math.round(vp.w / 2), Math.round(vp.h / 2));
 
     const label = `[${lang} ${vp.w}x${vp.h}]`;
@@ -257,6 +259,7 @@ for (const vp of VIEWPORTS) {
     await page.setViewport({ width: vp.w, height: vp.h });
     await page.evaluateOnNewDocument(INSTRUMENT);
     await page.goto(`${ORIGIN}/${lang}`, { waitUntil: "load", timeout: 60000 });
+    await enterSite(page);
     await page.evaluate(() => document.fonts.ready);
     await new Promise((r) => setTimeout(r, 1200));
 
@@ -322,6 +325,7 @@ for (const lang of ["ar", "en"]) {
     { name: "prefers-reduced-motion", value: "reduce" },
   ]);
   await page.goto(`${ORIGIN}/${lang}`, { waitUntil: "networkidle0" });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
   await new Promise((r) => setTimeout(r, 900));
   const series = [await page.evaluate(PROBE)];
@@ -352,11 +356,17 @@ for (const lang of ["ar", "en"]) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
   await page.goto(`${ORIGIN}/${lang}`, { waitUntil: "networkidle0" });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
   await new Promise((r) => setTimeout(r, 900));
 
   await page.evaluate(() => {
-    document.querySelector("#branches").scrollIntoView({ block: "start" });
+    // Explicitly instant. Once the entry gate hands focus to `#main`,
+    // `html:focus-within { scroll-behavior: smooth }` applies, and a test that
+    // sets up a position must not depend on an animation finishing in time.
+    document
+      .querySelector("#branches")
+      .scrollIntoView({ block: "start", behavior: "instant" });
   });
   await new Promise((r) => setTimeout(r, 600));
 
@@ -403,6 +413,7 @@ for (const lang of ["ar", "en"]) {
   const page = await browser.newPage();
   await page.setViewport({ width: 390, height: 844 });
   await page.goto(`${ORIGIN}/${lang}`, { waitUntil: "networkidle0" });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
   await page.evaluate(() => scrollTo({ top: 3000, behavior: "instant" }));
   await new Promise((r) => setTimeout(r, 700));
@@ -447,6 +458,7 @@ for (const lang of ["ar", "en"]) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1440, height: 900 });
   await page.goto(`${ORIGIN}/${lang}`, { waitUntil: "networkidle0" });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
   await new Promise((r) => setTimeout(r, 700));
   for (const href of ["#training", "#branches", "#contact"]) {

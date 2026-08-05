@@ -10,6 +10,7 @@
  */
 import puppeteer from "puppeteer-core";
 import { mkdirSync } from "node:fs";
+import { enterSite } from "./enter-site.mjs";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const VIEWPORTS = [
@@ -37,6 +38,7 @@ for (const lang of ["ar", "en"]) {
       waitUntil: "networkidle0",
       timeout: 60000,
     });
+    await enterSite(page);
     await page.evaluate(() => document.fonts.ready);
     await new Promise((r) => setTimeout(r, 1400));
 

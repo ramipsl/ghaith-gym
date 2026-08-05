@@ -42,6 +42,7 @@
  * Usage: node scripts/locale-scroll.mjs [--engine=webkit|chromium|all]
  */
 import { chromium, webkit } from "playwright";
+import { enterSite } from "./enter-site.mjs";
 
 const ORIGIN = process.env.ORIGIN ?? "http://localhost:3013";
 const SCENE = "#disciplines";
@@ -130,6 +131,7 @@ for (const engine of ENGINES) {
           viewport: { width: 1440, height: 900 },
         });
         await page.goto(`${ORIGIN}/${from}`, { waitUntil: "networkidle" });
+        await enterSite(page);
         await page.evaluate(() => document.fonts.ready);
 
         if (hashState === "stale") {
@@ -251,6 +253,7 @@ for (const engine of ENGINES) {
         viewport: { width: 1440, height: 900 },
       });
       await page.goto(`${ORIGIN}/${from}`, { waitUntil: "networkidle" });
+      await enterSite(page);
       await page.evaluate(() => document.fonts.ready);
       await pos.go(page);
       await page.waitForTimeout(600);
@@ -280,6 +283,7 @@ for (const engine of ENGINES) {
       viewport: { width: 1440, height: 900 },
     });
     await page.goto(`${ORIGIN}/${start}`, { waitUntil: "networkidle" });
+    await enterSite(page);
     await page.evaluate(() => document.fonts.ready);
     await page.evaluate((sel) => {
       const s = document.querySelector(sel);

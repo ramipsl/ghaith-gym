@@ -14,6 +14,7 @@
  * Usage: node scripts/carousel.mjs
  */
 import puppeteer from "puppeteer-core";
+import { enterSite } from "./enter-site.mjs";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const browser = await puppeteer.launch({
@@ -40,6 +41,7 @@ for (const lang of ["ar", "en"]) {
     await page.goto(`http://localhost:3013/${lang}`, {
       waitUntil: "networkidle0",
     });
+    await enterSite(page);
     await page.evaluate(() => document.fonts.ready);
     await wait(600);
     const rm = await page.evaluate(() => {
@@ -98,6 +100,7 @@ for (const lang of ["ar", "en"]) {
   await page.goto(`http://localhost:3013/${lang}`, {
     waitUntil: "networkidle0",
   });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
   await wait(800);
 

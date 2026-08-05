@@ -169,7 +169,6 @@ export function HeroScene({ locale }: HeroSceneProps) {
     <ScrollVideoScene
       id="experience"
       sceneKey="hero"
-      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.hero.posterAlt}
       scrollLengthVh={260}

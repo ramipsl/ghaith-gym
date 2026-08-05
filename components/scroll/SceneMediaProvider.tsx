@@ -1,63 +1,55 @@
 "use client";
 
+import { usePathname, useRouter } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
-  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 
-import { localizeNumber, type Locale } from "@/content/locales";
-import { getCopy } from "@/content/site-copy";
+import type { Locale } from "@/content/locales";
+import { scenes } from "@/content/scenes";
+import { EntryGate, type EntryPhase } from "../EntryGate";
 import {
-  DEFERRED_SCENES,
-  PRIMARY_SCENE,
-  isSceneReady,
+  SCENE_KEYS,
+  areAllDownloaded,
+  chooseLocale,
   objectUrlFor,
-  pickDerivative,
-  preloadMany,
-  preloadScene,
-  readSkip,
-  releaseDerivative,
+  preloadAll,
+  readEntryState,
+  readServerEntryState,
   skipVideos,
-  subscribeToBreakpoint,
-  subscribeToSkip,
-  type Derivative,
-  type PreloadProgress,
+  subscribeToEntry,
+  subscribeToPreload,
   type SceneKey,
 } from "@/lib/scene-preload";
 import { usePrefersReducedMotion } from "@/lib/use-prefers-reduced-motion";
 
 /**
- * Owns the scene videos for the whole page.
+ * Owns the scene videos, and the door in front of them.
  *
- * Two phases, and the split is the whole point.
+ * All three videos are downloaded before anyone gets in — a total of 2.74MB —
+ * and the wait is spent on the language selector, which an Arabic-first
+ * bilingual site has to show anyway. By the time most readers have read two
+ * words and pressed a button, the files are already resident, and the gate
+ * simply fades. Nobody is shown a percentage, and nobody meets a half-loaded
+ * scene later on.
  *
- * Phase one blocks entry on **scene one alone**. It gets the connection to
- * itself, so it lands as early as it possibly can, and the overlay lifts the
- * moment that one scene is downloaded, attached, parked on its correct frame
- * and painted. Waiting for all three instead cost 23.6s on a 3Mbps connection,
- * which is not a price a landing page can charge a first-time visitor.
- *
- * Phase two starts only after the page is already usable, and fetches the
- * remaining scenes two at a time. A reader who outruns it meets a poster and a
- * quiet "preparing video" note rather than a stalled scrub, and the scene
- * crossfades in at whatever progress they are actually at.
- *
- * The blob cache lives in `lib/scene-preload`, at module scope, so a locale
- * switch re-uses it and downloads nothing.
+ * The blob cache and the session record both live outside React — at module
+ * scope in `lib/scene-preload`, and in `sessionStorage` — which is what lets
+ * this component be remounted by a locale change without re-downloading
+ * anything or asking the question twice.
  */
 
 interface SceneMediaValue {
-  derivative: Derivative;
-  /** Object URL for a scene, or null while it is still downloading. */
+  /** Object URL for a scene, or null when video is off for this session. */
   urlFor: (scene: SceneKey) => string | null;
-  /** The reader opted out of video for this session — posters only, forever. */
+  /** The reader chose to enter without video — posters only, all session. */
   videoDisabled: boolean;
   /** A scene reports that it has parked on its correct frame. */
   reportReady: (scene: SceneKey, ready: boolean) => void;
@@ -69,8 +61,8 @@ export function useSceneMedia(): SceneMediaValue | null {
   return useContext(SceneMediaContext);
 }
 
-/** Deferred scenes in flight at once, once the page is already usable. */
-const BACKGROUND_CONCURRENCY = 2;
+/** Matches the gate's CSS transition; the node is unmounted after it. */
+const FADE_MS = 320;
 
 export function SceneMediaProvider({
   locale,
@@ -79,31 +71,32 @@ export function SceneMediaProvider({
   locale: Locale;
   children: ReactNode;
 }) {
-  const copy = getCopy(locale);
   const reducedMotion = usePrefersReducedMotion();
+  const router = useRouter();
+  const pathname = usePathname();
 
   /*
-   * Both of these are read through external stores rather than assigned from
-   * an effect: the server has no answer for either, and this is the pattern
-   * that lets the client answer on its first commit without a hydration
-   * mismatch.
+   * Both of these are external stores rather than effect-assigned state: the
+   * server has no answer for either, and this is the pattern that lets the
+   * client answer on its very first commit without a hydration mismatch.
    */
-  const derivative = useSyncExternalStore(
-    subscribeToBreakpoint,
-    pickDerivative,
-    () => "desktop" as Derivative,
+  const entry = useSyncExternalStore(
+    subscribeToEntry,
+    readEntryState,
+    readServerEntryState,
   );
-  const skipped = useSyncExternalStore(subscribeToSkip, readSkip, () => false);
+  const downloaded = useSyncExternalStore(
+    subscribeToPreload,
+    areAllDownloaded,
+    () => false,
+  );
 
-  const [tick, setTick] = useState(0);
-  const bump = useCallback(() => setTick((n) => n + 1), []);
-  const [progress, setProgress] = useState<PreloadProgress | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [readyScenes, setReadyScenes] = useState<Set<SceneKey>>(new Set());
+  const [parked, setParked] = useState<Set<SceneKey>>(new Set());
 
   const reportReady = useCallback((scene: SceneKey, ready: boolean) => {
-    setReadyScenes((prev) => {
+    setParked((prev) => {
       if (prev.has(scene) === ready) return prev;
       const next = new Set(prev);
       if (ready) next.add(scene);
@@ -112,146 +105,149 @@ export function SceneMediaProvider({
     });
   }, []);
 
-  /** Whether this visit wants video at all. */
-  const active = reducedMotion === false && !skipped;
+  const wantsVideo = reducedMotion === false && !entry.skipped;
 
-  // --- Phase one: scene one, with nothing competing for the connection ------
+  // --- Download, starting immediately behind the gate -----------------------
   useEffect(() => {
-    if (!active) return;
+    if (!wantsVideo) return;
     let cancelled = false;
 
-    const handle = preloadScene(PRIMARY_SCENE, derivative, (p) => {
-      if (cancelled) return;
-      setProgress(p);
-      bump();
-    });
-
-    handle.done.then(
-      () => {
-        if (!cancelled) bump();
-      },
-      () => {
-        // An abort is the reader leaving or opting out, not a failure to show.
-        if (!cancelled && !readSkip()) setFailed(true);
-      },
-    );
-
-    return () => {
-      cancelled = true;
-    };
-  }, [active, derivative, attempt, bump]);
-
-  /* `tick` is the render-time dependency that makes the cache read reactive. */
-  void tick;
-  const primaryDownloaded = active && isSceneReady(PRIMARY_SCENE, derivative);
-  const primaryParked = readyScenes.has(PRIMARY_SCENE);
-  const unlocked = !active || (primaryDownloaded && primaryParked);
-
-  // --- Phase two: the rest, only once the reader is already inside ----------
-  useEffect(() => {
-    if (!active || !unlocked) return;
-    let cancelled = false;
-
-    preloadMany(DEFERRED_SCENES, derivative, BACKGROUND_CONCURRENCY, () => {
-      if (!cancelled) bump();
+    preloadAll().done.catch(() => {
+      // An abort is the reader opting out or leaving, not a failure to report.
+      if (!cancelled && !readEntryState().skipped) setFailed(true);
     });
 
     return () => {
       cancelled = true;
     };
-  }, [active, unlocked, derivative, bump]);
+  }, [wantsVideo, attempt]);
 
-  // --- Release a derivative that is no longer in use ------------------------
-  // Never the one currently feeding the elements: revoking a URL a <video>
-  // still points at blanks it.
-  const previousDerivative = useRef<Derivative | null>(null);
+  /*
+   * Ready means every file is resident *and* every scene has parked on its
+   * correct frame. Downloading is not the same as being able to paint, and the
+   * second is what the reader actually sees.
+   */
+  const allParked = SCENE_KEYS.every((key) => parked.has(key));
+  const videosReady = downloaded && allParked;
+
+  /*
+   * The gate is open while a language is still unchosen, or while video is
+   * still wanted and not yet ready. The second clause is what covers a
+   * mid-session reload: `sessionStorage` remembers the language, but the blob
+   * cache died with the document, so the gate returns briefly — with that
+   * language already selected — rather than letting anyone scrub over the
+   * network.
+   */
+  const gateOpen = !entry.chosen || (wantsVideo && !videosReady);
+
+  // Start closed if the gate was never needed, so a locale switch — which
+  // remounts this component — cannot flash a fade-out of a door nobody opened.
+  const [closed, setClosed] = useState(() => !gateOpen);
+
   useEffect(() => {
-    if (!primaryDownloaded) return;
-    const previous = previousDerivative.current;
-    if (previous && previous !== derivative) releaseDerivative(previous);
-    previousDerivative.current = derivative;
-  }, [derivative, primaryDownloaded]);
+    if (gateOpen || closed) return;
+    // Asynchronous by construction: the unmount happens after the fade, and
+    // this is the timer that ends it even where no transition event fires.
+    const timer = window.setTimeout(() => setClosed(true), FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [gateOpen, closed]);
+
+  useScrollLock(gateOpen && !closed);
+
+  /*
+   * Hand focus to the page once the gate is gone. Focus was inside the dialog,
+   * and letting it fall back to <body> would drop a keyboard reader at the very
+   * start of the tab order with no sense of where the door went. `#main` is
+   * already `tabIndex={-1}` for the skip link, so it can receive focus without
+   * joining the tab order itself.
+   */
+  useEffect(() => {
+    if (!closed) return;
+    const main = document.getElementById("main");
+    // `preventScroll`, or focusing would scroll the reader to the top — the
+    // exact class of jump this page has been debugged for twice already.
+    main?.focus({ preventScroll: true });
+  }, [closed]);
+
+  const handleSelect = useCallback(
+    (chosen: Locale) => {
+      chooseLocale(chosen);
+      if (chosen === locale) return;
+      const segments = pathname.split("/");
+      if (segments.length > 1) segments[1] = chosen;
+      // `scroll: false` for the same reason the language switcher uses it —
+      // the router would otherwise scroll the new route, and this one starts
+      // at the top only by coincidence.
+      router.push(segments.join("/") || `/${chosen}`, { scroll: false });
+    },
+    [locale, pathname, router],
+  );
+
+  const handleSkip = useCallback(() => {
+    skipVideos(entry.locale ?? locale);
+  }, [entry.locale, locale]);
+
+  const handleRetry = useCallback(() => {
+    setFailed(false);
+    setAttempt((n) => n + 1);
+  }, []);
 
   const urlFor = useCallback(
-    (scene: SceneKey) => (skipped ? null : objectUrlFor(scene, derivative)),
-    // `tick` is a genuine dependency: the cache it reads changes underneath.
+    (scene: SceneKey) => (entry.skipped ? null : objectUrlFor(scene)),
+    // `downloaded` is a genuine dependency: the cache it reads changes under it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [derivative, skipped, tick],
+    [entry.skipped, downloaded],
   );
 
   const value = useMemo<SceneMediaValue>(
-    () => ({ derivative, urlFor, videoDisabled: skipped, reportReady }),
-    [derivative, urlFor, skipped, reportReady],
+    () => ({ urlFor, videoDisabled: entry.skipped, reportReady }),
+    [urlFor, entry.skipped, reportReady],
   );
 
-  const overlayVisible = active && !unlocked;
-  useScrollLock(overlayVisible);
-
-  /*
-   * The percentage describes scene one and nothing else, because scene one is
-   * the only thing standing between the reader and the page. Once they are in,
-   * there is no global progress to report — the rest is genuinely background
-   * work, and a bar for it would only imply the site was still unusable.
-   */
-  const percent =
-    progress && progress.determinate && progress.total > 0
-      ? Math.min(100, Math.round((progress.loaded / progress.total) * 100))
-      : null;
+  const phase: EntryPhase = failed
+    ? "failed"
+    : entry.chosen
+      ? "preparing"
+      : "choosing";
 
   return (
     <SceneMediaContext.Provider value={value}>
       {children}
-      {overlayVisible ? (
-        <SceneLoader
-          locale={locale}
-          label={failed ? copy.common.loadingFailed : copy.common.loading}
-          percent={failed ? null : percent}
-          failed={failed}
-          retryLabel={copy.common.loadingRetry}
-          skipLabel={copy.common.loadingSkip}
-          onRetry={() => {
-            setFailed(false);
-            setProgress(null);
-            setAttempt((n) => n + 1);
-          }}
-          onSkip={skipVideos}
+      {closed ? null : (
+        <EntryGate
+          phase={phase}
+          selected={entry.locale}
+          poster={scenes.hero.poster}
+          dismissing={!gateOpen}
+          onSelect={handleSelect}
+          onSkip={handleSkip}
+          onRetry={handleRetry}
         />
-      ) : null}
+      )}
     </SceneMediaContext.Provider>
   );
 }
 
 /**
- * Holds the page still while the overlay is up.
+ * Holds the page still while the gate is up.
  *
- * Implemented by cancelling the scroll *events*, not by touching `overflow` or
- * `position` on the document. The usual `overflow: hidden` lock removes the
- * scrollbar, which changes the layout width; `position: fixed` on the body
- * throws the scroll offset away and makes Safari jump on release. Both are
- * failure modes this page has already been debugged for once. Cancelling the
- * events leaves `scrollY`, `scrollHeight` and the scrollbar exactly as they
- * were, which is why a refresh deep inside a scene keeps its place.
+ * Cancels the scroll *events* rather than touching `overflow` or `position` on
+ * the document. The usual `overflow: hidden` lock removes the scrollbar, which
+ * changes the layout width; `position: fixed` on the body throws the scroll
+ * offset away and makes Safari jump on release. Both are failure modes this
+ * page has already been debugged for once. Cancelling events leaves `scrollY`,
+ * `scrollHeight` and the scrollbar exactly as they were.
  *
- * Dragging the scrollbar thumb is not a cancellable event, so it is the one
- * way past this lock. That is safe rather than merely tolerable: scenes park
- * from `trigger.progress` at the moment their source is attached, so a reader
- * who drags behind the opaque overlay simply gets their scene initialised at
- * wherever they actually are. `scripts/scene-preload.mjs` asserts exactly that.
+ * Dragging the scrollbar thumb is not a cancellable event and so remains the
+ * one way past it. That is safe rather than merely tolerated: scenes park from
+ * `trigger.progress` at the moment their source attaches, so a reader who drags
+ * behind the opaque gate gets their scene initialised wherever they actually
+ * ended up. `scripts/scene-preload.mjs` asserts exactly that.
  */
 function useScrollLock(locked: boolean) {
   useEffect(() => {
     if (!locked) return;
 
-    const insideLoader = (target: EventTarget | null) =>
-      target instanceof Element && target.closest("[data-scene-loader]");
-
-    /*
-     * Cancelled unconditionally, including over the overlay itself. The
-     * overlay has nothing to scroll, and exempting it was a real hole: the
-     * pointer sits over the overlay by definition, so every wheel event a
-     * reader produced was landing in the exemption and scrolling the page
-     * behind it.
-     */
     const stop = (event: Event) => event.preventDefault();
 
     const SCROLL_KEYS = new Set([
@@ -265,7 +261,14 @@ function useScrollLock(locked: boolean) {
     ]);
     const onKey = (event: KeyboardEvent) => {
       if (!SCROLL_KEYS.has(event.key)) return;
-      if (insideLoader(event.target)) return;
+      // Space still has to reach a focused button inside the gate, or the
+      // keyboard path through the language choice breaks.
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-entry-gate]")
+      ) {
+        return;
+      }
       event.preventDefault();
     };
 
@@ -278,89 +281,4 @@ function useScrollLock(locked: boolean) {
       window.removeEventListener("keydown", onKey);
     };
   }, [locked]);
-}
-
-/**
- * The entry overlay.
- *
- * `position: fixed` and rendered last, so it is never in flow: it cannot
- * change `scrollHeight`, cannot shift a pixel of the page underneath, and
- * leaves no gap when it goes.
- */
-function SceneLoader({
-  locale,
-  label,
-  percent,
-  failed,
-  retryLabel,
-  skipLabel,
-  onRetry,
-  onSkip,
-}: {
-  locale: Locale;
-  label: string;
-  percent: number | null;
-  failed: boolean;
-  retryLabel: string;
-  skipLabel: string;
-  onRetry: () => void;
-  onSkip: () => void;
-}) {
-  return (
-    <div
-      data-scene-loader="1"
-      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center gap-6 bg-ink"
-      style={{
-        paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        paddingInlineStart: "env(safe-area-inset-left)",
-        paddingInlineEnd: "env(safe-area-inset-right)",
-      }}
-    >
-      {/*
-        A polite status region. When the percentage is unknown the label is
-        announced on its own — a fabricated number would be worse than none,
-        and the point is to be honest about which case this is.
-      */}
-      <p role="status" aria-live="polite" className="tech-label text-bone">
-        {label}
-        {percent !== null ? (
-          <>
-            {" "}
-            <span className="tabular-nums text-signal">
-              {localizeNumber(String(percent), locale)}%
-            </span>
-          </>
-        ) : null}
-      </p>
-
-      <div
-        className="h-px w-48 overflow-hidden bg-[color:var(--color-rule-strong)]"
-        aria-hidden="true"
-      >
-        {percent !== null ? (
-          <span
-            className="block h-full bg-signal transition-[width] duration-200 ease-out"
-            style={{ width: `${percent}%` }}
-          />
-        ) : (
-          /* Indeterminate: says "working", never implies a position. */
-          <span className="scene-loader__sweep block h-full w-1/3 bg-signal" />
-        )}
-      </div>
-
-      {/* Offered immediately, not after a timeout: a reader on a slow
-          connection should never have to wait to find out they can opt out. */}
-      <div className="flex flex-wrap items-center justify-center gap-3">
-        {failed ? (
-          <button type="button" onClick={onRetry} className="btn btn-primary">
-            {retryLabel}
-          </button>
-        ) : null}
-        <button type="button" onClick={onSkip} className="btn btn-ghost">
-          {skipLabel}
-        </button>
-      </div>
-    </div>
-  );
 }

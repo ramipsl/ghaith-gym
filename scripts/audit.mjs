@@ -6,6 +6,7 @@
  * outbound link so each one can be checked by hand against the sources.
  */
 import puppeteer from "puppeteer-core";
+import { enterSite } from "./enter-site.mjs";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const lang = process.argv[2] ?? "ar";
@@ -24,6 +25,7 @@ page.on("console", (m) => {
 });
 
 await page.goto(`http://localhost:3013/${lang}`, { waitUntil: "networkidle0" });
+await enterSite(page);
 await page.evaluate(() => document.fonts.ready);
 
 const structure = await page.evaluate(() => {

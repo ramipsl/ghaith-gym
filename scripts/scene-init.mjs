@@ -11,6 +11,7 @@
  * Usage: node scripts/scene-init.mjs [--mobile] [--reduced]
  */
 import puppeteer from "puppeteer-core";
+import { enterSite } from "./enter-site.mjs";
 
 const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const flags = process.argv.slice(2);
@@ -154,6 +155,7 @@ for (const lang of ["ar", "en"]) {
     waitUntil: "networkidle0",
     timeout: 60000,
   });
+  await enterSite(page);
   await page.evaluate(() => document.fonts.ready);
 
   const label = `[${lang}${mobile ? " mobile" : ""}${reduced ? " reduced" : ""}]`;
@@ -333,6 +335,14 @@ for (const lang of ["ar", "en"]) {
   await restored.goto(`http://localhost:3013/${lang}`, {
     waitUntil: "domcontentloaded",
   });
+  /*
+   * The scroll is restored *before* the entry gate is answered, which is the
+   * order a real mid-page reload happens in: the browser puts the reader back
+   * where they were, the gate holds them there while the videos download, and
+   * the scene has to come up on the frame for that position rather than on
+   * frame zero. Scrolling after entry would instead measure an ordinary scroll
+   * of an already-parked scene, which is a different — and much weaker — claim.
+   */
   const midY = await restored.evaluate(() => {
     const section = document.querySelector("#experience");
     return Math.round(section.offsetHeight * 0.45);
@@ -341,6 +351,7 @@ for (const lang of ["ar", "en"]) {
     (y) => window.scrollTo({ top: y, behavior: "instant" }),
     midY,
   );
+  await enterSite(restored);
   await restored.evaluate(() => document.fonts.ready);
 
   // Watch from the moment the video becomes visible.

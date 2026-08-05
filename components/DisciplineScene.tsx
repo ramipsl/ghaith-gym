@@ -35,7 +35,6 @@ export function DisciplineScene({ locale }: { locale: Locale }) {
     <ScrollVideoScene
       id="disciplines"
       sceneKey="disciplines"
-      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.disciplines.posterAlt}
       scrollLengthVh={280}

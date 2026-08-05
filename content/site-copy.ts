@@ -263,13 +263,6 @@ const ar = {
     /* Names the scrollable track itself, which is focusable so it can be
        scrolled with the arrow keys. */
     carouselTrack: "قائمة قابلة للتمرير أفقياً",
-    /* Shown while the scene videos download on a first visit. */
-    loading: "جاري تحضير المشاهد",
-    loadingFailed: "تعذّر تحميل المشاهد",
-    loadingRetry: "إعادة المحاولة",
-    loadingSkip: "المتابعة بدون فيديو",
-    /* Shown inside a scene the reader reached before its video finished. */
-    preparingVideo: "جاري تحضير الفيديو…",
   },
 };
 
@@ -503,11 +496,6 @@ const en: SiteCopy = {
     carouselPrevious: "Previous",
     carouselNext: "Next",
     carouselTrack: "Horizontally scrollable list",
-    loading: "Preparing the scenes",
-    loadingFailed: "The scenes could not be loaded",
-    loadingRetry: "Retry",
-    loadingSkip: "Continue without videos",
-    preparingVideo: "Preparing video…",
   },
 };
 
@@ -523,3 +511,23 @@ export function fill(template: string, values: Record<string, string>): string {
     key in values ? values[key] : match,
   );
 }
+
+/**
+ * The entry layer's strings.
+ *
+ * Deliberately not part of either locale deck. The language selector is shown
+ * *before* a language exists: it addresses someone who has not told us which
+ * one they read yet, so it speaks both at once and cannot be resolved through
+ * `getCopy`. Everything here is paired rather than translated.
+ */
+export const ENTRY_COPY = {
+  /** Names the dialog for assistive technology, in both languages. */
+  dialogLabel: "اختر اللغة — Choose your language",
+  heading: { ar: "اختر اللغة", en: "Choose your language" },
+  /** Each button is labelled in the language it selects, never translated. */
+  language: { ar: "العربية", en: "English" },
+  preparing: { ar: "نحضّر التجربة…", en: "Preparing the experience…" },
+  skip: { ar: "الدخول بدون فيديو", en: "Enter without videos" },
+  retry: { ar: "إعادة المحاولة", en: "Retry" },
+  failed: { ar: "تعذّر تحميل الفيديو", en: "The videos could not be loaded" },
+} as const;

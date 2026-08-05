@@ -84,7 +84,6 @@ export function ClosingScene({ locale }: { locale: Locale }) {
     <ScrollVideoScene
       id="contact"
       sceneKey="closing"
-      preparingLabel={copy.common.preparingVideo}
       poster={media.poster}
       posterAlt={copy.closing.posterAlt}
       scrollLengthVh={220}
